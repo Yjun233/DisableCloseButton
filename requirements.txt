@@ -1,0 +1,10 @@
+# DisableCloseButton 运行时零依赖：
+#   源码方式运行只需 Python 3.8+ 且自带 tkinter；托盘/进程/窗口操作全部用标准库 ctypes。
+#   使用打包好的 dist\DisableCloseButton.exe 则什么都不需要安装。
+#
+# 仅"重新打包 exe"时需要以下构建依赖（scripts\build.bat 会装进 build\env 虚拟环境，勿装进系统 Python）：
+#   pip install pyinstaller          # 打包
+#   pip install pillow               # 仅 packaging\make_icon.py 生成图标时用
+#
+# 构建环境实际锁定的版本，供复现参考：
+# pyinstaller==6.22.3

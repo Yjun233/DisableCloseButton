@@ -1,0 +1,13 @@
+# 构建产物 / 中间文件：不进版本库（exe 只出现在 dist\，PyInstaller 工作文件只出现在 build\）
+/dist/
+/build/
+
+# 本地维护笔记（含本机绝对路径、迁移记录、打包踩坑等，不适合公开）
+/docs/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+
+# 运行期生成的日志（配置 config.json 作为默认配置保留）
+/logs/

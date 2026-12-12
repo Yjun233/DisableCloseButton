@@ -1,0 +1,8 @@
+* text=auto
+
+# cmd.exe 要求 .bat 为 GBK(ANSI) 编码 + CRLF 换行：强制检出为 CRLF，避免换行被改成 LF 后脚本失效
+*.bat text eol=crlf
+
+# 二进制资源不做换行转换
+*.ico binary
+*.exe binary
