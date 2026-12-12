@@ -4,7 +4,7 @@
 DisableCloseButton —— 让指定程序的窗口右上角“关闭(X)”按钮失效。
 
 用法：
-    dist\\DisableCloseButton.exe                打包后的单文件 exe（无控制台）
+    dist\\DisableCloseButton-0.1-win64\\DisableCloseButton\\DisableCloseButton.exe   打包后的单文件 exe（无控制台）
     pythonw disable_close_button.py             源码方式启动图形界面
     pythonw disable_close_button.py --minimized 启动即隐藏到托盘并自动监听（开机自启用）
     python  disable_close_button.py --selftest  无界面自检（记事本验证禁用/恢复 + 托盘可用性）
@@ -53,7 +53,7 @@ APP_NAME = "DisableCloseButton"
 VERSION = "0.1"
 AUTHOR_TEXT = "作者：Y_jun"
 GITHUB_TEXT = "GitHub"
-GITHUB_URL = "https://github.com/Yjun233"
+GITHUB_URL = "https://github.com/Yjun233/DisableCloseButton"
 IS_FROZEN = getattr(sys, "frozen", False)
 # 打包成单文件 exe 后：__file__ 在临时解包目录，配置/日志应跟着 exe 走
 if IS_FROZEN:
@@ -329,6 +329,11 @@ def norm_path(p: str) -> str:
         return os.path.normcase(str(p))
 
 
+def item_name(it: dict) -> str:
+    """条目的程序文件名（不含目录）；同名匹配条目存的本身就是文件名。"""
+    return os.path.basename(str(it.get("path", "")))
+
+
 def now_str() -> str:
     return datetime.now().strftime("%H:%M:%S")
 
@@ -436,10 +441,11 @@ def write_log(msg: str) -> None:
 # ---------------------------------------------------------------- 配置
 
 DEFAULT_CONFIG = {
-    "items": [],           # [{"path": r"C:\...\app.exe", "enabled": True}, ...]
+    # [{"path": r"C:\...\app.exe", "enabled": True},
+    #  {"path": "notepad.exe", "match_by_name": True, "enabled": True}]  ← 同名匹配条目
+    "items": [],
     "options": {
         "poll_interval": 1.0,        # 轮询间隔（秒）
-        "match_by_name": False,      # 宽松匹配：同文件名即视为目标
         "hide_close_button": False,  # 彻底移除关闭按钮（去掉系统菜单）
         "block_alt_f4": True,        # 拦截目标窗口的 Alt+F4
         "restore_on_stop": True,     # 停止监听/退出时恢复窗口
@@ -456,7 +462,9 @@ def load_config() -> dict:
                 data = json.load(f)
             if isinstance(data.get("items"), list):
                 cfg["items"] = [
-                    {"path": str(it.get("path", "")), "enabled": bool(it.get("enabled", True))}
+                    {"path": str(it.get("path", "")),
+                     "match_by_name": bool(it.get("match_by_name", False)),
+                     "enabled": bool(it.get("enabled", True))}
                     for it in data["items"]
                     if it.get("path")
                 ]
@@ -589,7 +597,7 @@ class Guardian:
         items = [it for it in cfg["items"] if it.get("enabled", True) and it.get("path")]
 
         # 1) 找出目标进程
-        self.target_pids = self._find_target_pids(items, bool(opts.get("match_by_name")))
+        self.target_pids = self._find_target_pids(items)
 
         # 2) 清理已消失的窗口记录
         for hwnd in list(self.locked.keys()):
@@ -612,15 +620,20 @@ class Guardian:
                 continue
             self.lock_window(hwnd, pid, hide=hide, force=force)
 
-    def _find_target_pids(self, items, match_by_name: bool) -> dict:
+    def _find_target_pids(self, items) -> dict:
         if not items:
             return {}
         path_set = {}
         name_set = set()
         for it in items:
-            np = norm_path(it["path"])
-            path_set[np] = it["path"]
-            name_set.add(os.path.basename(np).lower())
+            if it.get("match_by_name"):
+                # 同名匹配条目：只比程序文件名，不看目录
+                name_set.add(item_name(it).lower())
+            else:
+                np = norm_path(it["path"])
+                path_set[np] = it["path"]
+        if not path_set and not name_set:
+            return {}
 
         # 增量维护 pid -> path 缓存
         current = set(enum_pids())
@@ -638,7 +651,7 @@ class Guardian:
             np = norm_path(p)
             if np in path_set:
                 hits[pid] = p
-            elif match_by_name and os.path.basename(np).lower() in name_set:
+            elif name_set and os.path.basename(np).lower() in name_set:
                 hits[pid] = p
         return hits
 
@@ -1106,7 +1119,6 @@ class App:
         opt.pack(fill="x", padx=12, pady=8)
         o = self.cfg["options"]
 
-        self.var_match_name = tk.BooleanVar(value=o.get("match_by_name", False))
         self.var_hide = tk.BooleanVar(value=o.get("hide_close_button", False))
         self.var_altf4 = tk.BooleanVar(value=o.get("block_alt_f4", True))
         self.var_restore = tk.BooleanVar(value=o.get("restore_on_stop", True))
@@ -1114,24 +1126,21 @@ class App:
         self.var_autorun = tk.BooleanVar(value=get_autostart())
         self.var_interval = tk.StringVar(value=str(o.get("poll_interval", 1.0)))
 
-        ttk.Checkbutton(opt, text="宽松匹配（同名 exe 也算命中，重装/换目录也生效）",
-                        variable=self.var_match_name, command=self.save).grid(
-            row=0, column=0, columnspan=3, sticky="w")
         ttk.Checkbutton(opt, text="彻底隐藏关闭按钮（同时移除窗口图标与系统菜单）",
                         variable=self.var_hide, command=self.on_hide_toggle).grid(
-            row=1, column=0, columnspan=3, sticky="w")
+            row=0, column=0, columnspan=3, sticky="w")
         ttk.Checkbutton(opt, text="拦截 Alt+F4", variable=self.var_altf4,
-                        command=self.save).grid(row=2, column=0, sticky="w")
+                        command=self.save).grid(row=1, column=0, sticky="w")
         ttk.Checkbutton(opt, text="停止监听时恢复窗口", variable=self.var_restore,
-                        command=self.save).grid(row=2, column=1, sticky="w")
+                        command=self.save).grid(row=1, column=1, sticky="w")
         ttk.Checkbutton(opt, text="随 Windows 开机自启", variable=self.var_autorun,
-                        command=self.on_autorun).grid(row=3, column=0, sticky="w")
+                        command=self.on_autorun).grid(row=2, column=0, sticky="w")
         ttk.Checkbutton(opt, text="程序启动后自动开始监听", variable=self.var_automon,
-                        command=self.save).grid(row=3, column=1, sticky="w")
+                        command=self.save).grid(row=2, column=1, sticky="w")
 
-        ttk.Label(opt, text="轮询间隔(秒)：").grid(row=4, column=0, sticky="e", pady=(6, 0))
+        ttk.Label(opt, text="轮询间隔(秒)：").grid(row=3, column=0, sticky="e", pady=(6, 0))
         ttk.Entry(opt, textvariable=self.var_interval, width=6).grid(
-            row=4, column=1, sticky="w", pady=(6, 0))
+            row=3, column=1, sticky="w", pady=(6, 0))
 
         # 日志区
         logbox = ttk.LabelFrame(root, text="运行日志", padding=6)
@@ -1149,9 +1158,12 @@ class App:
         self.listbox.delete(0, "end")
         for it in self.cfg["items"]:
             flag = "[启用]" if it.get("enabled", True) else "[停用]"
-            name = os.path.basename(it["path"])
-            mark = "" if os.path.exists(it["path"]) else "  (文件不存在)"
-            self.listbox.insert("end", f"{flag} {name}{mark}\n    {it['path']}")
+            name = item_name(it)
+            if it.get("match_by_name"):
+                self.listbox.insert("end", f"{flag} {name}\n    匹配所有同名程序")
+            else:
+                mark = "" if os.path.exists(it["path"]) else "  (文件不存在)"
+                self.listbox.insert("end", f"{flag} {name}{mark}\n    {it['path']}")
 
     def _sel_index(self):
         sel = self.listbox.curselection()
@@ -1167,9 +1179,26 @@ class App:
 
     def add_manual(self):
         import tkinter.simpledialog as sd
-        path = sd.askstring("手动添加", "输入程序完整路径（.exe）：")
-        if path and path.strip():
-            self._add_path(path.strip().strip('"'))
+        name = sd.askstring(
+            "按程序名添加",
+            "输入程序名（如 notepad.exe）：\n"
+            "凡是同名进程都会被保护，与程序装在哪个目录无关。",
+        )
+        if not name or not name.strip():
+            return
+        name = os.path.basename(name.strip().strip('"'))
+        if not name:
+            return
+        if not name.lower().endswith(".exe"):
+            name += ".exe"
+        for it in self.cfg["items"]:
+            if it.get("match_by_name") and item_name(it).lower() == name.lower():
+                self.messagebox.showinfo(APP_NAME, f"{name} 已在列表中。")
+                return
+        self.cfg["items"].append({"path": name, "match_by_name": True, "enabled": True})
+        self._refresh_list()
+        self.save()
+        self.log(f"已添加同名匹配：{name}")
 
     def _add_path(self, path: str):
         path = os.path.abspath(path)
@@ -1204,7 +1233,11 @@ class App:
         i = self._sel_index()
         if i is None:
             return
-        d = os.path.dirname(self.cfg["items"][i]["path"])
+        it = self.cfg["items"][i]
+        if it.get("match_by_name"):
+            self.log("同名匹配条目没有固定目录")
+            return
+        d = os.path.dirname(it["path"])
         if os.path.isdir(d):
             os.startfile(d)
 
@@ -1252,7 +1285,6 @@ class App:
 
     def save(self):
         o = self.cfg["options"]
-        o["match_by_name"] = bool(self.var_match_name.get())
         o["hide_close_button"] = bool(self.var_hide.get())
         o["block_alt_f4"] = bool(self.var_altf4.get())
         o["restore_on_stop"] = bool(self.var_restore.get())
@@ -1330,7 +1362,7 @@ def selftest() -> int:
             pass
 
     log("== DisableCloseButton 自检 ==")
-    cfg = {"items": [], "options": {"poll_interval": 0.5, "match_by_name": False,
+    cfg = {"items": [], "options": {"poll_interval": 0.5,
                                     "hide_close_button": False, "block_alt_f4": False,
                                     "restore_on_stop": True, "autostart_monitor": False}}
 

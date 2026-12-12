@@ -2,12 +2,12 @@
   "items": [
     {
       "path": "E:\\games\\Hypergryph Games\\Arknights Game\\Arknights.exe",
+      "match_by_name": false,
       "enabled": true
     }
   ],
   "options": {
     "poll_interval": 1.0,
-    "match_by_name": false,
     "hide_close_button": false,
     "block_alt_f4": false,
     "restore_on_stop": true,

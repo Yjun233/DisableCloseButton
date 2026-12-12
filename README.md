@@ -11,7 +11,7 @@
 
 ## 功能特性
 
-- **按路径守护**：清单里任一程序启动后，其顶层窗口的关闭按钮立即被禁用（可开启「宽松匹配」按文件名命中）。
+- **按路径守护**：清单里任一程序启动后，其顶层窗口的关闭按钮立即被禁用（也可按程序名添加，同名进程全部命中）。
 - **两档强度**：默认只把 X 置灰；勾选「彻底隐藏关闭按钮」后连图标一起移除。
 - **可选拦截 Alt+F4**：低级键盘钩子，只拦目标窗口。
 - **常驻托盘**：点关闭只是收进托盘，左键唤出，右键菜单「显示主界面 / 退出」。
@@ -28,8 +28,9 @@
 
 ## 快速开始
 
-1. 获取可执行文件：自行构建（见下节）后得到 `dist\DisableCloseButton.exe`，或直接双击 `scripts\run.bat` 以源码方式启动。
-2. 点「添加…」选择要保护的程序，也可以「手动输入」直接粘贴完整路径。
+1. 获取可执行文件：自行构建（见下节）后得到 `dist\DisableCloseButton-<版本号>-win64\DisableCloseButton\DisableCloseButton.exe`，或直接双击 `scripts\run.bat` 以源码方式启动。
+2. 点「添加…」选择要保护的程序；也可以点「手动输入」，只填一个程序名（如 `notepad.exe`），
+   这样凡是同名进程都会被保护。
 3. 保持默认的「开始监听」状态（启动后会自动开始监听）。
 4. 目标程序运行时，其窗口的关闭按钮即变灰失效；点「立即恢复所有窗口」可随时还原。
 
@@ -58,7 +59,7 @@ scripts\调试启动.bat
 | 操作 | 说明 |
 | --- | --- |
 | 添加… | 文件选择框挑一个 .exe，加入受保护列表 |
-| 手动输入 | 直接粘贴完整路径，适合路径太长或程序尚未安装的情况 |
+| 手动输入 | 只填程序名（如 `notepad.exe`），生成「同名匹配」条目：凡是该名字的进程都命中，列表路径列显示“匹配所有同名程序” |
 | 删除 | 移除选中项 |
 | 启用 / 停用（或双击条目） | 临时让某条规则失效，不用删掉 |
 | 打开所在目录 | 方便确认路径对不对 |
@@ -76,10 +77,16 @@ scripts\调试启动.bat
 - 程序有单实例互斥，重复启动只会提示「已在运行中」。
 - 极少数情况下托盘创建失败（如被安全软件拦截）：会退化为「关窗口即退出」模式并写日志。
 
-## 选项说明
+## 条目类型与选项
 
-- **宽松匹配**：除完整路径外，只要进程文件名相同也算命中。程序升级 / 换安装目录后依然生效；
-  但同名 exe（如多个 `python.exe`）会被一起命中，按需开启。
+列表里的条目有两种：
+
+- **按完整路径**（「添加…」选择 exe 得到）：只守护该路径下的那一个程序。程序升级 / 换安装目录后需要重新添加。
+- **同名匹配**（「手动输入」只填程序名得到）：只比程序文件名、不看目录，凡是同名进程都会被保护，
+  列表路径列显示“匹配所有同名程序”。缺点是同名 exe（如多个 `python.exe`）会被一起命中。
+
+选项：
+
 - **彻底隐藏关闭按钮**：默认只把 X 置灰；勾上后去掉 `WS_SYSMENU` 样式，关闭按钮连图标一起消失
   （更彻底，但少数程序界面会轻微变化）。
 - **拦截 Alt+F4**：用 `WH_KEYBOARD_LL` 低级键盘钩子阻止用键盘关闭目标窗口（默认开启）。
@@ -93,11 +100,11 @@ scripts\调试启动.bat
 ```json
 {
   "items": [
-    { "path": "C:\\Program Files\\SomeApp\\SomeApp.exe", "enabled": true }
+    { "path": "C:\\Program Files\\SomeApp\\SomeApp.exe", "match_by_name": false, "enabled": true },
+    { "path": "notepad.exe", "match_by_name": true, "enabled": true }
   ],
   "options": {
     "poll_interval": 1.0,
-    "match_by_name": false,
     "hide_close_button": false,
     "block_alt_f4": true,
     "restore_on_stop": true,
@@ -110,7 +117,8 @@ scripts\调试启动.bat
 
 1. **进程发现**：`EnumProcesses`（psapi）取全部 PID，对新增 PID 用
    `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` + `QueryFullProcessImageNameW` 取完整路径，
-   与清单做归一化比较（忽略大小写 / 斜杠方向）。结果缓存，只对新 PID 查询。
+   与清单做归一化比较（忽略大小写 / 斜杠方向）；「同名匹配」条目则只比较进程文件名。
+   结果缓存，只对新 PID 查询。
 2. **窗口定位**：`EnumWindows` 遍历顶层窗口，`GetWindowThreadProcessId` 取所属 PID；
    只处理「可见 + 有标题 + 无属主窗口 + 未被 DWM 隐藏（UWP 幽灵窗口）」的窗口，并跳过本程序自己。
 3. **让关闭按钮失效**：`GetSystemMenu(hwnd, FALSE)` 取系统菜单，
@@ -132,10 +140,10 @@ scripts\调试启动.bat
   `WM_CLOSE` / `WM_QUERYENDSESSION`，复杂度高且容易被杀软拦截，本项目没有采用。
 - **自绘标题栏的程序可能无效**：Chrome、Edge、Electron 应用、部分 WPF/Qt 自绘窗口的 X 是自己画的，
   不走系统菜单，对它们通常无效。标准 Win32 / WinForms / 原生窗口效果最好（记事本、资源管理器已验证）。
-- **UWP / 应用商店程序**：窗口常被 DWM 标记为 cloaked，已做过滤；若路径匹配不上可勾选「宽松匹配」。
+- **UWP / 应用商店程序**：窗口常被 DWM 标记为 cloaked，已做过滤；若路径匹配不上，可用「手动输入」按程序名添加。
 - **权限要对等**：目标程序以管理员运行时，本工具也必须以管理员启动，否则拿不到它的窗口信息。
-- **别把自己加进列表**：代码会跳过自身 PID，但把 `python.exe` 加进去会让所有 Python 程序一起被禁用
-  （尤其是配合「宽松匹配」时）。
+- **别把自己加进列表**：代码会跳过自身 PID，但以同名匹配方式加入 `python.exe` 会让所有 Python 程序
+  一起被禁用。
 - **管理员 / 系统进程**：`OpenProcess` 访问被拒会静默跳过，日志里看不到对应命中，属正常现象。
 - **多窗口**：同一进程的多个顶层窗口都会被保护；对话框（有属主窗口）不处理。
 - 轮询是「周期性生效」，程序刚启动的 1 秒内窗口还没被禁用，属正常现象；把间隔调小可更快生效。
@@ -159,7 +167,9 @@ A：先点「停止监听」或「立即恢复所有窗口」，或直接退出�
 
 ## 构建 exe
 
-产物为单文件、无控制台、内嵌图标的 `dist\DisableCloseButton.exe`；
+产物为单文件、无控制台、内嵌图标的 `dist\DisableCloseButton-<版本号>-win64\DisableCloseButton\DisableCloseButton.exe`，
+同时生成一个可直接分发的压缩包 `dist\DisableCloseButton-<版本号>-win64.zip`（解压得到同样的
+`DisableCloseButton-<版本号>-win64\DisableCloseButton\` 结构）；
 中间文件落在 `build\pyinstaller`，构建用虚拟环境在 `build\env`（两者都可随时删除）。
 
 一键构建（Windows）：
@@ -167,6 +177,10 @@ A：先点「停止监听」或「立即恢复所有窗口」，或直接退出�
 ```bat
 scripts\build.bat
 ```
+
+它会依次完成：创建/复用 `build\env` → 从源码解析 `VERSION` 常量 → 检查图标 → 清理旧产物 →
+PyInstaller 打包到 `dist\DisableCloseButton-<版本号>-win64\DisableCloseButton\` → 用 PowerShell 的
+`Compress-Archive` 生成 zip。版本号只在源码 `VERSION` 里维护一份，脚本自动读取。
 
 手动构建：
 
@@ -180,9 +194,13 @@ build\env\Scripts\python.exe -m pip install -U pip pyinstaller
 :: 2) 生成图标（需要 Pillow；仓库已带 assets\app.ico，可跳过）
 build\env\Scripts\python.exe packaging\make_icon.py
 
-:: 3) 打包
+:: 3) 打包（单文件 exe 输出到 dist\DisableCloseButton-<版本号>-win64\DisableCloseButton\）
 build\env\Scripts\python.exe -m PyInstaller --noconfirm --clean ^
-  --distpath dist --workpath build\pyinstaller packaging\disable_close_button.spec
+  --distpath dist\DisableCloseButton-<版本号>-win64\DisableCloseButton --workpath build\pyinstaller ^
+  packaging\disable_close_button.spec
+
+:: 4) 生成分发压缩包（解压后是 DisableCloseButton-<版本号>-win64\DisableCloseButton\ 结构）
+powershell -NoProfile -Command "Compress-Archive -Path 'dist\DisableCloseButton-<版本号>-win64' -DestinationPath 'dist\DisableCloseButton-<版本号>-win64.zip' -Force"
 ```
 
 `packaging\disable_close_button.spec` 的关键配置：
@@ -213,8 +231,12 @@ DisableCloseButton\
 ├─ scripts\
 │  ├─ run.bat                       双击启动（无黑框，自动寻找带 tkinter 的 Python）
 │  ├─ 调试启动.bat                  带控制台启动，报错可见
-│  └─ build.bat                     一键重新打包 exe
-├─ dist\                            打包产物（.gitignore 忽略）
+│  └─ build.bat                     一键重新打包 exe 并生成分发 zip
+├─ dist\                            分发产物（.gitignore 忽略）
+│  ├─ DisableCloseButton-0.1-win64\
+│  │  └─ DisableCloseButton\
+│  │     └─ DisableCloseButton.exe  单文件、无控制台的 exe
+│  └─ DisableCloseButton-0.1-win64.zip  可直接分发的压缩包（同一层结构）
 ├─ build\                           构建中间文件与虚拟环境（.gitignore 忽略）
 └─ logs\                            运行日志（.gitignore 忽略）
 ```
@@ -224,9 +246,9 @@ DisableCloseButton\
 
 ## 反馈
 
-发现问题或有建议，欢迎在 [GitHub](https://github.com/Yjun233) 提 Issue；
+发现问题或有建议，欢迎在 [GitHub](https://github.com/Yjun233/DisableCloseButton) 提 Issue；
 提交前可先跑一遍 `--selftest`，并把 `logs\selftest_report.txt` 的内容一并附上。
 
 ## 作者
 
-Y_jun · [GitHub](https://github.com/Yjun233)
+Y_jun · [GitHub](https://github.com/Yjun233/DisableCloseButton)
