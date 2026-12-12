@@ -1,8 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
 # DisableCloseButton 的 PyInstaller 打包配置（单文件、无控制台）
 #
-# 构建：双击 scripts\build.bat（或按 README 第八节手动执行）
-# 产物：dist\DisableCloseButton.exe，中间文件落在 build\pyinstaller
+# 构建：双击 scripts\build.bat（或按 README「构建 exe」手动执行）
+# 产物：dist\DisableCloseButton-<版本号>-win64\DisableCloseButton\DisableCloseButton.exe
+#       build.bat 还会生成分发包 dist\DisableCloseButton-<版本号>-win64.zip
+# 中间文件：build\pyinstaller（--distpath / --workpath 由构建命令指定）
 #
 # 要点：
 #   1) datas 把 assets\app.ico 打进 exe 的 assets\ 子目录，运行时经 sys._MEIPASS
