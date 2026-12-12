@@ -194,6 +194,10 @@ if _dwmapi is not None:
     _dwmapi.DwmGetWindowAttribute.restype = ctypes.c_long
 
 _shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+_shell32.IsUserAnAdmin.restype = wt.BOOL
+_shell32.ShellExecuteW.argtypes = [wt.HWND, wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR,
+                                   wt.LPCWSTR, ctypes.c_int]
+_shell32.ShellExecuteW.restype = wt.HINSTANCE
 
 # ---- 托盘相关常量
 WM_LBUTTONUP = 0x0202
@@ -332,6 +336,14 @@ def norm_path(p: str) -> str:
 def item_name(it: dict) -> str:
     """条目的程序文件名（不含目录）；同名匹配条目存的本身就是文件名。"""
     return os.path.basename(str(it.get("path", "")))
+
+
+def is_admin() -> bool:
+    """当前进程是否以管理员权限运行。"""
+    try:
+        return bool(_shell32.IsUserAnAdmin())
+    except Exception:
+        return False
 
 
 def now_str() -> str:
@@ -1054,6 +1066,38 @@ class App:
             except Exception:
                 pass
 
+    def restart_as_admin(self):
+        """以管理员身份重启：先请求提权，成功后再走正常退出流程。
+
+        顺序很重要：提权被拒绝时本进程不能有任何退出动作，
+        否则就会留下“已退出但没起来”的半退出状态。
+        """
+        if is_admin():
+            self.messagebox.showinfo(APP_NAME, "当前已经是管理员权限运行，无需重启。")
+            return
+        if IS_FROZEN:
+            exe = sys.executable
+            args = ["--wait-instance", *sys.argv[1:]]
+        else:
+            exe = sys.executable
+            args = [os.path.abspath(__file__), "--wait-instance", *sys.argv[1:]]
+        try:
+            rc = _shell32.ShellExecuteW(None, "runas", exe,
+                                        subprocess.list2cmdline(args), BASE_DIR, 1)
+        except Exception as e:
+            rc = 0
+            self.log(f"提权启动异常：{e}")
+        if rc > 32:  # ShellExecuteW 返回值 > 32 才算成功
+            self.log("已以管理员身份重启，当前实例退出（窗口已恢复）")
+            self.quit_app()          # 正常退出：恢复窗口、释放托盘并释放单实例互斥
+        else:
+            self.log(f"提权被取消或失败（ShellExecuteW={rc}）")
+            self.messagebox.showwarning(
+                APP_NAME,
+                "未能以管理员身份启动：UAC 提示被取消或提权失败。\n\n"
+                "程序仍以当前权限继续运行，可稍后再试。",
+            )
+
     # -------- UI
 
     def _build_ui(self):
@@ -1115,6 +1159,8 @@ class App:
         self.btn_monitor.pack(side="left")
         ttk.Button(ctrl, text="保存配置", command=self.save).pack(side="left", padx=6)
         ttk.Button(ctrl, text="隐藏到托盘", command=self.hide_to_tray).pack(side="left", padx=6)
+        ttk.Button(ctrl, text="以管理员身份重启",
+                   command=self.restart_as_admin).pack(side="left", padx=6)
         self.status_var = tk.StringVar(value="未开始监听")
         ttk.Label(ctrl, textvariable=self.status_var, foreground="#0a6c2e").pack(side="left", padx=12)
 
@@ -1468,15 +1514,23 @@ def selftest() -> int:
 
 # ---------------------------------------------------------------- 入口
 
-def _single_instance() -> bool:
-    """单实例互斥：返回 True 表示这是第一个实例，避免出现两个托盘图标。"""
+def _single_instance(wait_seconds: float = 0.0) -> bool:
+    """单实例互斥：返回 True 表示这是第一个实例，避免出现两个托盘图标。
+
+    wait_seconds > 0 时，若互斥体已被占用会在该时间内轮询等待——
+    供“以管理员身份重启”使用：新实例先起来等旧实例退出。
+    """
     _kernel32.CreateMutexW.restype = wt.HANDLE
     _kernel32.CreateMutexW.argtypes = [wt.HANDLE, wt.BOOL, wt.LPCWSTR]
-    h = _kernel32.CreateMutexW(None, False, f"Local\\{APP_NAME}_SingleInstance")
-    err = ctypes.get_last_error()
-    if h and err == 183:          # ERROR_ALREADY_EXISTS
-        return False
-    return True
+    deadline = time.time() + max(0.0, wait_seconds)
+    while True:
+        h = _kernel32.CreateMutexW(None, False, f"Local\\{APP_NAME}_SingleInstance")
+        err = ctypes.get_last_error()
+        if not (h and err == 183):        # ERROR_ALREADY_EXISTS
+            return True
+        if time.time() >= deadline:
+            return False
+        time.sleep(0.2)
 
 
 def main():
@@ -1494,7 +1548,7 @@ def main():
         print(f"  pythonw \"{os.path.abspath(__file__)}\"")
         sys.exit(1)
 
-    if not _single_instance():
+    if not _single_instance(15.0 if "--wait-instance" in args else 0.0):
         _user32.MessageBoxW(None, f"{APP_NAME} 已在运行中（请查看系统托盘）。",
                             APP_NAME, 0x40)  # MB_ICONINFORMATION
         sys.exit(0)
