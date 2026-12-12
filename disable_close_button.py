@@ -1084,13 +1084,22 @@ class App:
         box = ttk.LabelFrame(root, text="受保护的软件（可执行文件路径）", padding=8)
         box.pack(fill="both", expand=True, padx=12, pady=(4, 6))
 
-        self.listbox = tk.Listbox(box, height=10, activestyle="none",
-                                  font=("Consolas", 10), relief="solid", bd=1)
-        self.listbox.pack(side="left", fill="both", expand=True)
-        sb = ttk.Scrollbar(box, orient="vertical", command=self.listbox.yview)
+        # 列表：第一列是复选框，点一下切换启用/停用
+        self.tree = ttk.Treeview(
+            box, columns=("enabled", "name", "detail"),
+            show="headings", selectmode="browse", height=10,
+        )
+        self.tree.heading("enabled", text="启用")
+        self.tree.heading("name", text="程序")
+        self.tree.heading("detail", text="路径 / 匹配方式")
+        self.tree.column("enabled", width=52, anchor="center", stretch=False)
+        self.tree.column("name", width=170, anchor="w", stretch=False)
+        self.tree.column("detail", width=360, anchor="w")
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb = ttk.Scrollbar(box, orient="vertical", command=self.tree.yview)
         sb.pack(side="right", fill="y")
-        self.listbox.configure(yscrollcommand=sb.set)
-        self.listbox.bind("<Double-1>", lambda e: self.toggle_item())
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.bind("<Button-1>", self._on_list_click)
 
         btns = ttk.Frame(box)
         btns.pack(side="right", fill="y", padx=(8, 0))
@@ -1098,7 +1107,6 @@ class App:
             ("添加…", self.add_item),
             ("手动输入", self.add_manual),
             ("删除", self.remove_item),
-            ("启用/停用", self.toggle_item),
             ("打开所在目录", self.open_dir),
         ]:
             ttk.Button(btns, text=text, command=cmd, width=13).pack(pady=2)
@@ -1155,19 +1163,39 @@ class App:
     # -------- 列表操作
 
     def _refresh_list(self):
-        self.listbox.delete(0, "end")
-        for it in self.cfg["items"]:
-            flag = "[启用]" if it.get("enabled", True) else "[停用]"
-            name = item_name(it)
+        sel = self._sel_index()
+        for iid in self.tree.get_children():
+            self.tree.delete(iid)
+        for idx, it in enumerate(self.cfg["items"]):
+            mark = "☑" if it.get("enabled", True) else "☐"
             if it.get("match_by_name"):
-                self.listbox.insert("end", f"{flag} {name}\n    匹配所有同名程序")
+                detail = "匹配所有同名程序"
             else:
-                mark = "" if os.path.exists(it["path"]) else "  (文件不存在)"
-                self.listbox.insert("end", f"{flag} {name}{mark}\n    {it['path']}")
+                detail = it["path"]
+                if not os.path.exists(it["path"]):
+                    detail += "  (文件不存在)"
+            self.tree.insert("", "end", iid=str(idx), values=(mark, item_name(it), detail))
+        if sel is not None and sel < len(self.cfg["items"]):
+            self.tree.selection_set(str(sel))
 
     def _sel_index(self):
-        sel = self.listbox.curselection()
-        return sel[0] if sel else None
+        sel = self.tree.selection()
+        return int(sel[0]) if sel else None
+
+    def _on_list_click(self, event):
+        """点第一列的复选框：切换该条目的启用状态。"""
+        row = self.tree.identify_row(event.y)
+        if not row:
+            return
+        if self.tree.identify_column(event.x) == "#1":
+            self.tree.selection_set(row)
+            self._toggle_index(int(row))
+
+    def _toggle_index(self, i: int):
+        it = self.cfg["items"][i]
+        it["enabled"] = not it.get("enabled", True)
+        self._refresh_list()
+        self.save()
 
     def add_item(self):
         path = self.filedialog.askopenfilename(
@@ -1219,15 +1247,6 @@ class App:
         self._refresh_list()
         self.save()
         self.log(f"已删除：{it['path']}")
-
-    def toggle_item(self):
-        i = self._sel_index()
-        if i is None:
-            return
-        it = self.cfg["items"][i]
-        it["enabled"] = not it.get("enabled", True)
-        self._refresh_list()
-        self.save()
 
     def open_dir(self):
         i = self._sel_index()
