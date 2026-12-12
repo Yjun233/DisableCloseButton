@@ -446,9 +446,7 @@ DEFAULT_CONFIG = {
     "items": [],
     "options": {
         "poll_interval": 1.0,        # 轮询间隔（秒）
-        "hide_close_button": False,  # 彻底移除关闭按钮（去掉系统菜单）
         "block_alt_f4": True,        # 拦截目标窗口的 Alt+F4
-        "restore_on_stop": True,     # 停止监听/退出时恢复窗口
         "autostart_monitor": True,   # 程序启动即开始监听
     },
 }
@@ -593,7 +591,6 @@ class Guardian:
     def _tick(self):
         self._tick_count += 1
         cfg = self._cfg()
-        opts = cfg["options"]
         items = [it for it in cfg["items"] if it.get("enabled", True) and it.get("path")]
 
         # 1) 找出目标进程
@@ -608,7 +605,6 @@ class Guardian:
             return
 
         # 3) 锁定这些进程的顶层窗口
-        hide = bool(opts.get("hide_close_button"))
         force = (self._tick_count % 10 == 0)  # 周期性重刷，防止程序自行恢复菜单
         for hwnd in enum_top_windows():
             pid = get_window_pid(hwnd)
@@ -618,7 +614,7 @@ class Guardian:
                 continue
             if not is_protectable_window(hwnd):
                 continue
-            self.lock_window(hwnd, pid, hide=hide, force=force)
+            self.lock_window(hwnd, pid, force=force)
 
     def _find_target_pids(self, items) -> dict:
         if not items:
@@ -1048,7 +1044,7 @@ class App:
         try:
             self.save()
             if self.guard.running:
-                self.guard.stop(restore=bool(self.var_restore.get()))
+                self.guard.stop(restore=True)
             if self.tray:
                 self.tray.stop()
             self.log("已退出，资源已释放")
@@ -1118,7 +1114,6 @@ class App:
         self.btn_monitor = ttk.Button(ctrl, text="开始监听", command=self.toggle_monitor)
         self.btn_monitor.pack(side="left")
         ttk.Button(ctrl, text="保存配置", command=self.save).pack(side="left", padx=6)
-        ttk.Button(ctrl, text="立即恢复所有窗口", command=self.restore_all).pack(side="left")
         ttk.Button(ctrl, text="隐藏到托盘", command=self.hide_to_tray).pack(side="left", padx=6)
         self.status_var = tk.StringVar(value="未开始监听")
         ttk.Label(ctrl, textvariable=self.status_var, foreground="#0a6c2e").pack(side="left", padx=12)
@@ -1128,28 +1123,21 @@ class App:
         opt.pack(fill="x", padx=12, pady=8)
         o = self.cfg["options"]
 
-        self.var_hide = tk.BooleanVar(value=o.get("hide_close_button", False))
         self.var_altf4 = tk.BooleanVar(value=o.get("block_alt_f4", True))
-        self.var_restore = tk.BooleanVar(value=o.get("restore_on_stop", True))
         self.var_automon = tk.BooleanVar(value=o.get("autostart_monitor", True))
         self.var_autorun = tk.BooleanVar(value=get_autostart())
         self.var_interval = tk.StringVar(value=str(o.get("poll_interval", 1.0)))
 
-        ttk.Checkbutton(opt, text="彻底隐藏关闭按钮（同时移除窗口图标与系统菜单）",
-                        variable=self.var_hide, command=self.on_hide_toggle).grid(
-            row=0, column=0, columnspan=3, sticky="w")
         ttk.Checkbutton(opt, text="拦截 Alt+F4", variable=self.var_altf4,
-                        command=self.save).grid(row=1, column=0, sticky="w")
-        ttk.Checkbutton(opt, text="停止监听时恢复窗口", variable=self.var_restore,
-                        command=self.save).grid(row=1, column=1, sticky="w")
-        ttk.Checkbutton(opt, text="随 Windows 开机自启", variable=self.var_autorun,
-                        command=self.on_autorun).grid(row=2, column=0, sticky="w")
+                        command=self.save).grid(row=0, column=0, sticky="w")
         ttk.Checkbutton(opt, text="程序启动后自动开始监听", variable=self.var_automon,
-                        command=self.save).grid(row=2, column=1, sticky="w")
+                        command=self.save).grid(row=0, column=1, sticky="w")
+        ttk.Checkbutton(opt, text="随 Windows 开机自启", variable=self.var_autorun,
+                        command=self.on_autorun).grid(row=1, column=0, sticky="w")
 
-        ttk.Label(opt, text="轮询间隔(秒)：").grid(row=3, column=0, sticky="e", pady=(6, 0))
+        ttk.Label(opt, text="轮询间隔(秒)：").grid(row=2, column=0, sticky="e", pady=(6, 0))
         ttk.Entry(opt, textvariable=self.var_interval, width=6).grid(
-            row=3, column=1, sticky="w", pady=(6, 0))
+            row=2, column=1, sticky="w", pady=(6, 0))
 
         # 日志区
         logbox = ttk.LabelFrame(root, text="运行日志", padding=6)
@@ -1321,23 +1309,13 @@ class App:
         self.log("开始监听")
 
     def stop_monitor(self):
-        restore = bool(self.var_restore.get())
-        self.guard.stop(restore=restore)
+        # 停止监听总是恢复所有被改过的窗口
+        self.guard.stop(restore=True)
         self.btn_monitor.configure(text="开始监听")
         self.status_var.set("已停止")
-        self.log("停止监听" + ("（已恢复所有窗口）" if restore else ""))
-
-    def restore_all(self):
-        self.guard.restore_all()
-        self.log("已手动恢复所有被锁定的窗口")
+        self.log("停止监听（已恢复所有窗口）")
 
     # -------- 选项回调
-
-    def on_hide_toggle(self):
-        self.save()
-        if self.guard.running:
-            self.guard.restore_all()
-            self.log("“隐藏关闭按钮”已切换，将在下一轮生效")
 
     def on_autorun(self):
         ok = set_autostart(bool(self.var_autorun.get()))
@@ -1348,9 +1326,7 @@ class App:
 
     def save(self):
         o = self.cfg["options"]
-        o["hide_close_button"] = bool(self.var_hide.get())
         o["block_alt_f4"] = bool(self.var_altf4.get())
-        o["restore_on_stop"] = bool(self.var_restore.get())
         o["autostart_monitor"] = bool(self.var_automon.get())
         try:
             val = float(self.var_interval.get())
@@ -1426,8 +1402,8 @@ def selftest() -> int:
 
     log("== DisableCloseButton 自检 ==")
     cfg = {"items": [], "options": {"poll_interval": 0.5,
-                                    "hide_close_button": False, "block_alt_f4": False,
-                                    "restore_on_stop": True, "autostart_monitor": False}}
+                                    "block_alt_f4": False,
+                                    "autostart_monitor": False}}
 
     g = Guardian(lambda: cfg, log)
 

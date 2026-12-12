@@ -8,9 +8,7 @@
   ],
   "options": {
     "poll_interval": 1.0,
-    "hide_close_button": false,
     "block_alt_f4": false,
-    "restore_on_stop": true,
     "autostart_monitor": true
   }
 }
