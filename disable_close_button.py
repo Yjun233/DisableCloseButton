@@ -1106,6 +1106,7 @@ class App:
         for text, cmd in [
             ("添加…", self.add_item),
             ("手动输入", self.add_manual),
+            ("修改", self.edit_item),
             ("删除", self.remove_item),
             ("打开所在目录", self.open_dir),
         ]:
@@ -1238,6 +1239,49 @@ class App:
         self._refresh_list()
         self.save()
         self.log(f"已添加：{path}")
+
+    def edit_item(self):
+        """修改选中条目：按路径的条目重选 exe，同名匹配的条目改程序名。"""
+        i = self._sel_index()
+        if i is None:
+            self.messagebox.showinfo(APP_NAME, "请先在列表里选中一个条目。")
+            return
+        it = self.cfg["items"][i]
+        if it.get("match_by_name"):
+            import tkinter.simpledialog as sd
+            name = sd.askstring("修改程序名", "程序名（如 notepad.exe）：",
+                                initialvalue=item_name(it))
+            if not name or not name.strip():
+                return
+            name = os.path.basename(name.strip().strip('"'))
+            if not name:
+                return
+            if not name.lower().endswith(".exe"):
+                name += ".exe"
+            for j, other in enumerate(self.cfg["items"]):
+                if j != i and other.get("match_by_name") and item_name(other).lower() == name.lower():
+                    self.messagebox.showinfo(APP_NAME, f"{name} 已在列表中。")
+                    return
+            it["path"] = name
+            self.log(f"已修改程序名：{name}")
+        else:
+            path = self.filedialog.askopenfilename(
+                title="重新选择要保护的程序",
+                initialdir=os.path.dirname(it["path"]) or None,
+                filetypes=[("可执行文件", "*.exe"), ("所有文件", "*.*")],
+            )
+            if not path:
+                return
+            path = os.path.abspath(path)
+            for j, other in enumerate(self.cfg["items"]):
+                if j != i and not other.get("match_by_name") and \
+                        norm_path(other["path"]) == norm_path(path):
+                    self.messagebox.showinfo(APP_NAME, "该程序已在列表中。")
+                    return
+            it["path"] = path
+            self.log(f"已修改路径：{path}")
+        self._refresh_list()
+        self.save()
 
     def remove_item(self):
         i = self._sel_index()
