@@ -231,10 +231,10 @@ DisableCloseButton\
 │  ├─ 调试启动.bat                  带控制台启动，报错可见
 │  └─ build.bat                     一键重新打包 exe 并生成分发 zip
 ├─ dist\                            分发产物（.gitignore 忽略）
-│  ├─ DisableCloseButton-0.1-win64\
+│  ├─ DisableCloseButton-0.2-win64\
 │  │  └─ DisableCloseButton\
 │  │     └─ DisableCloseButton.exe  单文件、无控制台的 exe
-│  └─ DisableCloseButton-0.1-win64.zip  可直接分发的压缩包（同一层结构）
+│  └─ DisableCloseButton-0.2-win64.zip  可直接分发的压缩包（同一层结构）
 ├─ build\                           构建中间文件与虚拟环境（.gitignore 忽略）
 └─ logs\                            运行日志（.gitignore 忽略）
 ```

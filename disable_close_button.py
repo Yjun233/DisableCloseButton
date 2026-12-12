@@ -4,7 +4,7 @@
 DisableCloseButton —— 让指定程序的窗口右上角“关闭(X)”按钮失效。
 
 用法：
-    dist\\DisableCloseButton-0.1-win64\\DisableCloseButton\\DisableCloseButton.exe   打包后的单文件 exe（无控制台）
+    dist\\DisableCloseButton-0.2-win64\\DisableCloseButton\\DisableCloseButton.exe   打包后的单文件 exe（无控制台）
     pythonw disable_close_button.py             源码方式启动图形界面
     pythonw disable_close_button.py --minimized 启动即隐藏到托盘并自动监听（开机自启用）
     python  disable_close_button.py --selftest  无界面自检（记事本验证禁用/恢复 + 托盘可用性）
@@ -50,7 +50,7 @@ except Exception:  # pragma: no cover
 # ---------------------------------------------------------------- 常量 / 目录
 
 APP_NAME = "DisableCloseButton"
-VERSION = "0.1"
+VERSION = "0.2"
 AUTHOR_TEXT = "作者：Y_jun"
 GITHUB_TEXT = "GitHub"
 GITHUB_URL = "https://github.com/Yjun233/DisableCloseButton"
@@ -951,7 +951,7 @@ class App:
         self.tray = None
         self._balloon_shown = False
 
-        root.title(f"{APP_NAME} {VERSION}")     # 标题栏：DisableCloseButton 0.1
+        root.title(f"{APP_NAME} {VERSION}")     # 标题栏：DisableCloseButton 0.2
         root.geometry("760x580")
         root.resizable(False, False)            # 禁止调整窗口大小（同时去掉最大化按钮）
 
